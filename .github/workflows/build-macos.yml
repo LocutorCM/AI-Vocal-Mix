@@ -35,17 +35,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          find build -type f \( -name "AI Vocal Mix" -o -name "*.vst3" -o -name "*.component" \) -print
-          BINARIES=$(find build -type f -path "*/Contents/MacOS/*" -o -type f -name "AI Vocal Mix")
-          if [ -z "$BINARIES" ]; then
+          found=0
+          while IFS= read -r -d '' binary; do
+            [ -f "$binary" ] || continue
+            found=1
+            echo "Verifying: $binary"
+            file "$binary"
+            lipo "$binary" -verify_arch x86_64 arm64
+          done < <(find build -type f \\( -path "*/Contents/MacOS/*" -o -name "AI Vocal Mix" \\) -print0)
+
+          if [ "$found" -eq 0 ]; then
             echo "No plugin executable found in build output"
             exit 1
           fi
-          while IFS= read -r binary; do
-            [ -f "$binary" ] || continue
-            file "$binary"
-            lipo -verify_arch x86_64 arm64 "$binary"
-          done <<< "$BINARIES"
 
       - name: Package plugins
         run: |
