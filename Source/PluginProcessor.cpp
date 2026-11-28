@@ -22,6 +22,21 @@ namespace
     }
 }
 
+void AIVocalMixAudioProcessor::Biquad::set (float nb0, float nb1, float nb2, float a0, float na1, float na2) noexcept
+{
+    const auto invA0 = 1.0f / juce::jmax (a0, 1.0e-9f);
+    b0 = nb0 * invA0; b1 = nb1 * invA0; b2 = nb2 * invA0;
+    a1 = na1 * invA0; a2 = na2 * invA0;
+}
+
+float AIVocalMixAudioProcessor::Biquad::process (float input) noexcept
+{
+    const auto output = b0 * input + z1;
+    z1 = b1 * input - a1 * output + z2;
+    z2 = b2 * input - a2 * output;
+    return output;
+}
+
 AIVocalMixAudioProcessor::AIVocalMixAudioProcessor()
     : AudioProcessor (BusesProperties()
         .withInput ("Input", juce::AudioChannelSet::stereo(), true)
@@ -65,10 +80,6 @@ void AIVocalMixAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
         warmth[(size_t) ch].reset();
         presence[(size_t) ch].reset();
         air[(size_t) ch].reset();
-        highPass[(size_t) ch].prepare (spec);
-        warmth[(size_t) ch].prepare (spec);
-        presence[(size_t) ch].prepare (spec);
-        air[(size_t) ch].prepare (spec);
         compressors[(size_t) ch].prepare (spec);
         delayMemory[(size_t) ch].assign (static_cast<size_t> (sampleRate * 1.5), 0.0f);
         delayWritePosition[(size_t) ch] = 0;
@@ -86,20 +97,37 @@ void AIVocalMixAudioProcessor::releaseResources()
 
 void AIVocalMixAudioProcessor::updateFilters()
 {
+    // RBJ biquad coefficients are calculated in-place: no heap allocation on the audio thread.
+    const auto sampleRate = static_cast<float> (currentSampleRate);
+    const auto omegaFor = [sampleRate] (float hz) { return juce::MathConstants<float>::twoPi * juce::jlimit (10.0f, sampleRate * 0.45f, hz) / sampleRate; };
+    const auto setHighPass = [&] (Biquad& filter, float cutoff)
+    {
+        const auto w = omegaFor (cutoff);
+        const auto cosine = std::cos (w);
+        const auto alpha = std::sin (w) / (2.0f * 0.7071f);
+        filter.set ((1.0f + cosine) * 0.5f, -(1.0f + cosine), (1.0f + cosine) * 0.5f,
+                    1.0f + alpha, -2.0f * cosine, 1.0f - alpha);
+    };
+    const auto setPeak = [&] (Biquad& filter, float frequency, float q, float gainDb)
+    {
+        const auto w = omegaFor (frequency);
+        const auto cosine = std::cos (w);
+        const auto a = std::pow (10.0f, gainDb / 40.0f);
+        const auto alpha = std::sin (w) / (2.0f * juce::jmax (0.1f, q));
+        filter.set (1.0f + alpha * a, -2.0f * cosine, 1.0f - alpha * a,
+                    1.0f + alpha / a, -2.0f * cosine, 1.0f - alpha / a);
+    };
+
     const auto hp = valueOf (parameters, hpId);
     const auto low = valueOf (parameters, warmthId);
     const auto mid = valueOf (parameters, presenceId);
     const auto high = valueOf (parameters, airId);
-    auto hpCoeffs = juce::dsp::IIR::Coefficients<float>::makeHighPass (currentSampleRate, hp);
-    auto lowCoeffs = juce::dsp::IIR::Coefficients<float>::makePeakFilter (currentSampleRate, 180.0f, 0.8f, juce::Decibels::decibelsToGain (low));
-    auto midCoeffs = juce::dsp::IIR::Coefficients<float>::makePeakFilter (currentSampleRate, 4200.0f, 0.9f, juce::Decibels::decibelsToGain (mid));
-    auto airCoeffs = juce::dsp::IIR::Coefficients<float>::makeHighShelf (currentSampleRate, 11000.0f, 0.7f, juce::Decibels::decibelsToGain (high));
     for (int ch = 0; ch < 2; ++ch)
     {
-        highPass[(size_t) ch].coefficients = hpCoeffs;
-        warmth[(size_t) ch].coefficients = lowCoeffs;
-        presence[(size_t) ch].coefficients = midCoeffs;
-        air[(size_t) ch].coefficients = airCoeffs;
+        setHighPass (highPass[(size_t) ch], hp);
+        setPeak (warmth[(size_t) ch], 180.0f, 0.8f, low);
+        setPeak (presence[(size_t) ch], 4200.0f, 0.9f, mid);
+        setPeak (air[(size_t) ch], 11000.0f, 0.7f, high);
     }
 }
 
@@ -150,10 +178,10 @@ void AIVocalMixAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         for (int i = 0; i < buffer.getNumSamples(); ++i)
         {
             auto x = data[i];
-            x = hp.processSample (x);
-            x = lo.processSample (x);
-            x = pr.processSample (x);
-            x = hi.processSample (x);
+            x = hp.process (x);
+            x = lo.process (x);
+            x = pr.process (x);
+            x = hi.process (x);
             x = comp.processSample (x);
             if (! memory.empty())
             {
