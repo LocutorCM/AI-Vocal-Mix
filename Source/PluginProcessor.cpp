@@ -80,7 +80,7 @@ void AIVocalMixAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
         warmth[(size_t) ch].reset();
         presence[(size_t) ch].reset();
         air[(size_t) ch].reset();
-        compressors[(size_t) ch].prepare (spec);
+        compressorEnvelope[(size_t) ch] = 0.0f;
         delayMemory[(size_t) ch].assign (static_cast<size_t> (sampleRate * 1.5), 0.0f);
         delayWritePosition[(size_t) ch] = 0;
     }
@@ -167,11 +167,9 @@ void AIVocalMixAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         auto& lo = warmth[(size_t) ch];
         auto& pr = presence[(size_t) ch];
         auto& hi = air[(size_t) ch];
-        auto& comp = compressors[(size_t) ch];
-        comp.setThreshold (threshold);
-        comp.setRatio (ratio);
-        comp.setAttack (12.0f);
-        comp.setRelease (95.0f);
+        auto& envelope = compressorEnvelope[(size_t) ch];
+        const auto attackCoeff = std::exp (-1.0f / (0.012f * static_cast<float> (currentSampleRate)));
+        const auto releaseCoeff = std::exp (-1.0f / (0.095f * static_cast<float> (currentSampleRate)));
 
         auto& memory = delayMemory[(size_t) ch];
         auto& write = delayWritePosition[(size_t) ch];
@@ -182,7 +180,13 @@ void AIVocalMixAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             x = lo.process (x);
             x = pr.process (x);
             x = hi.process (x);
-            x = comp.processSample (x);
+            const auto inputLevel = std::abs (x);
+            const auto detectorCoeff = inputLevel > envelope ? attackCoeff : releaseCoeff;
+            envelope = detectorCoeff * envelope + (1.0f - detectorCoeff) * inputLevel;
+            const auto levelDb = juce::Decibels::gainToDecibels (juce::jmax (envelope, 1.0e-6f));
+            const auto overDb = juce::jmax (0.0f, levelDb - threshold);
+            const auto gainReductionDb = overDb * (1.0f / juce::jmax (1.0f, ratio) - 1.0f);
+            x *= juce::Decibels::decibelsToGain (gainReductionDb);
             if (! memory.empty())
             {
                 const auto read = (write + memory.size() - static_cast<size_t> (delaySamples)) % memory.size();
