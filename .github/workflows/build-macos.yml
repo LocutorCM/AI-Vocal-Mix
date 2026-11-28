@@ -1,4 +1,4 @@
-name: Build macOS Universal
+name: Build macOS Intel
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: AU + VST3 (Universal 2)
+    name: AU + VST3 (Intel x86_64)
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
@@ -31,43 +31,35 @@ jobs:
           cmake --version
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_OSX_ARCHITECTURES=x86_64
 
       - name: Build AU and VST3
         run: cmake --build build --config Release --parallel 2
 
-      - name: Verify Universal binaries
+      - name: Verify plugin bundles
         shell: bash
         run: |
           set -euo pipefail
-          find build -type f \\
-            \\( -path "*/Contents/MacOS/*" -o -name "AI Vocal Mix" \\) \\
-            -print0 > build/plugin-binaries.txt
-
-          found=0
-          while IFS= read -r -d '' binary; do
-            [ -f "$binary" ] || continue
-            found=1
-            echo "Verifying: $binary"
-            file "$binary"
-            lipo "$binary" -verify_arch x86_64 arm64
-          done < build/plugin-binaries.txt
-
-          if [ "$found" -eq 0 ]; then
-            echo "No plugin executable found in build output"
-            exit 1
-          fi
+          AU="build/AIVocalMix_artefacts/Release/AU/AI Vocal Mix.component"
+          VST3="build/AIVocalMix_artefacts/Release/VST3/AI Vocal Mix.vst3"
+          test -d "$AU"
+          test -f "$AU/Contents/MacOS/AI Vocal Mix"
+          test -d "$VST3"
+          test -f "$VST3/Contents/MacOS/AI Vocal Mix"
+          file "$AU/Contents/MacOS/AI Vocal Mix"
+          file "$VST3/Contents/MacOS/AI Vocal Mix"
 
       - name: Package plugins
         run: |
           mkdir -p dist
-          find build -type d \( -name "*.vst3" -o -name "*.component" \) -exec ditto -c -k --sequesterRsrc --keepParent {} dist/ \;
+          ditto -c -k --sequesterRsrc --keepParent "build/AIVocalMix_artefacts/Release/AU/AI Vocal Mix.component" "dist/AI-Vocal-Mix-AU-Intel.zip"
+          ditto -c -k --sequesterRsrc --keepParent "build/AIVocalMix_artefacts/Release/VST3/AI Vocal Mix.vst3" "dist/AI-Vocal-Mix-VST3-Intel.zip"
           ls -lah dist
 
       - name: Upload AU and VST3
         uses: actions/upload-artifact@v4
         with:
-          name: AI-Vocal-Mix-macOS-Universal
-          path: dist/*
+          name: AI-Vocal-Mix-macOS-Intel
+          path: dist/*.zip
           if-no-files-found: error
           retention-days: 14
