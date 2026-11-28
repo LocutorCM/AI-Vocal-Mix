@@ -36,10 +36,18 @@ public:
 
 private:
     juce::AudioProcessorValueTreeState parameters;
-    std::array<juce::dsp::IIR::Filter<float>, 2> highPass;
-    std::array<juce::dsp::IIR::Filter<float>, 2> warmth;
-    std::array<juce::dsp::IIR::Filter<float>, 2> presence;
-    std::array<juce::dsp::IIR::Filter<float>, 2> air;
+    struct Biquad
+    {
+        float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
+        float z1 = 0.0f, z2 = 0.0f;
+        void set (float nb0, float nb1, float nb2, float a0, float na1, float na2) noexcept;
+        float process (float input) noexcept;
+        void reset() noexcept { z1 = z2 = 0.0f; }
+    };
+    std::array<Biquad, 2> highPass;
+    std::array<Biquad, 2> warmth;
+    std::array<Biquad, 2> presence;
+    std::array<Biquad, 2> air;
     std::array<juce::dsp::Compressor<float>, 2> compressors;
     juce::dsp::Reverb reverb;
     std::array<std::vector<float>, 2> delayMemory;
