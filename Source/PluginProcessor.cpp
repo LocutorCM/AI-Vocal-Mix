@@ -73,7 +73,8 @@ bool AIVocalMixAudioProcessor::isBusesLayoutSupported (const BusesLayout& layout
 void AIVocalMixAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate;
-    juce::dsp::ProcessSpec spec { sampleRate, static_cast<juce::uint32> (samplesPerBlock), 1 };
+    juce::dsp::ProcessSpec spec { sampleRate, static_cast<juce::uint32> (samplesPerBlock), 2 };
+    reverb.prepare (spec);
     for (int ch = 0; ch < 2; ++ch)
     {
         highPass[(size_t) ch].reset();
@@ -199,10 +200,12 @@ void AIVocalMixAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         }
     }
 
-    if (buffer.getNumChannels() >= 2 && reverbAmount > 0.0001f)
-        reverb.processStereo (buffer.getWritePointer (0), buffer.getWritePointer (1), buffer.getNumSamples());
-    else if (buffer.getNumChannels() == 1 && reverbAmount > 0.0001f)
-        reverb.processMono (buffer.getWritePointer (0), buffer.getNumSamples());
+    if (reverbAmount > 0.0001f)
+    {
+        juce::dsp::AudioBlock<float> audioBlock (buffer);
+        juce::dsp::ProcessContextReplacing<float> context (audioBlock);
+        reverb.process (context);
+    }
 }
 
 void AIVocalMixAudioProcessor::applyPrompt (const juce::String& rawPrompt)
