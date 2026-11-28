@@ -34,6 +34,8 @@ juce_add_plugin(AIVocalMix
     COPY_PLUGIN_AFTER_BUILD FALSE
 )
 
+juce_generate_juce_header(AIVocalMix)
+
 target_sources(AIVocalMix PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
