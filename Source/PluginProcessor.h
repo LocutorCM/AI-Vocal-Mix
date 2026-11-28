@@ -49,6 +49,7 @@ private:
     std::array<Biquad, 2> presence;
     std::array<Biquad, 2> air;
     std::array<juce::dsp::Compressor<float>, 2> compressors;
+    std::array<float, 2> compressorEnvelope { 0.0f, 0.0f };
     juce::dsp::Reverb reverb;
     std::array<std::vector<float>, 2> delayMemory;
     std::array<size_t, 2> delayWritePosition { 0, 0 };
