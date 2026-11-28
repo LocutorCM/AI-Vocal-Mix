@@ -1,0 +1,62 @@
+name: Build macOS Universal
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: AU + VST3 (Universal 2)
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          xcode-select -p
+          clang++ --version
+          cmake --version
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
+
+      - name: Build AU and VST3
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Verify Universal binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          find build -type f \( -name "AI Vocal Mix" -o -name "*.vst3" -o -name "*.component" \) -print
+          BINARIES=$(find build -type f -path "*/Contents/MacOS/*" -o -type f -name "AI Vocal Mix")
+          if [ -z "$BINARIES" ]; then
+            echo "No plugin executable found in build output"
+            exit 1
+          fi
+          while IFS= read -r binary; do
+            [ -f "$binary" ] || continue
+            file "$binary"
+            lipo -verify_arch x86_64 arm64 "$binary"
+          done <<< "$BINARIES"
+
+      - name: Package plugins
+        run: |
+          mkdir -p dist
+          find build -type d \( -name "*.vst3" -o -name "*.component" \) -exec ditto -c -k --sequesterRsrc --keepParent {} dist/ \;
+          ls -lah dist
+
+      - name: Upload AU and VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Vocal-Mix-macOS-Universal
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
