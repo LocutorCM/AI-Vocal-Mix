@@ -117,7 +117,17 @@ AIVocalMixAudioProcessorEditor::AIVocalMixAudioProcessorEditor (AIVocalMixAudioP
     }
 }
 
-void AIVocalMixAudioProcessorEditor::timerCallback()\n{\n    if (processor.isVoiceAnalysisComplete() && ! analyzeButton.isEnabled())\n    {\n        processor.applyVoiceAnalysis();\n        analyzeButton.setEnabled (true);\n        statusLabel.setText (\"VOICE ANALYZED  •  ADAPTIVE MIX APPLIED\", juce::dontSendNotification);\n    }\n}\n\nvoid AIVocalMixAudioProcessorEditor::paint (juce::Graphics& g)
+void AIVocalMixAudioProcessorEditor::timerCallback()
+{
+    if (processor.isVoiceAnalysisComplete() && ! analyzeButton.isEnabled())
+    {
+        processor.applyVoiceAnalysis();
+        analyzeButton.setEnabled (true);
+        statusLabel.setText ("VOICE ANALYZED  •  ADAPTIVE MIX APPLIED", juce::dontSendNotification);
+    }
+}
+
+void AIVocalMixAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (0xff080e18));
     juce::ColourGradient bg (juce::Colour (0xff111d2d), 0.0f, 0.0f,
