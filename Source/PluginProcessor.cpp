@@ -14,6 +14,12 @@ namespace
     constexpr auto outputId = "output";
     constexpr auto bypassId = "bypass";
 
+    void atomicAdd (std::atomic<double>& target, double amount) noexcept
+    {
+        auto current = target.load();
+        while (! target.compare_exchange_weak (current, current + amount)) {}
+    }
+
     float valueOf (juce::AudioProcessorValueTreeState& state, const char* id)
     {
         if (auto* value = state.getRawParameterValue (id))
@@ -139,8 +145,6 @@ void AIVocalMixAudioProcessor::startVoiceAnalysis() noexcept
     analysisMidEnergy.store (0.0);
     analysisHighEnergy.store (0.0);
     analysisComplete.store (false);
-    for (auto& state : analysisLowState) state = 0.0f;
-    for (auto& state : analysisBodyState) state = 0.0f;
     analysisSamplesRemaining.store (static_cast<int> (currentSampleRate * 4.0));
 }
 
@@ -217,10 +221,10 @@ void AIVocalMixAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             midEnergy += static_cast<double> (mid) * mid;
             highEnergy += static_cast<double> (high) * high;
         }
-        analysisTotalEnergy.fetch_add (totalEnergy);
-        analysisLowEnergy.fetch_add (lowEnergy);
-        analysisMidEnergy.fetch_add (midEnergy);
-        analysisHighEnergy.fetch_add (highEnergy);
+        atomicAdd (analysisTotalEnergy, totalEnergy);
+        atomicAdd (analysisLowEnergy, lowEnergy);
+        atomicAdd (analysisMidEnergy, midEnergy);
+        atomicAdd (analysisHighEnergy, highEnergy);
         const auto left = analysisSamplesRemaining.fetch_sub (frames) - frames;
         if (left <= 0)
             analysisComplete.store (true);
