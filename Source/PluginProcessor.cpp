@@ -176,7 +176,7 @@ void AIVocalMixAudioProcessor::applyVoiceAnalysis()
     const auto ratio = rms < 0.055 ? 4.5f : (rms > 0.20 ? 2.5f : 3.5f);
     const auto threshold = rms < 0.055 ? -25.0f : (rms > 0.20 ? -14.0f : -19.0f);
     const auto outputDb = juce::jlimit (-4.0f, 4.0f,
-        juce::Decibels::gainToDecibels (0.12f / juce::jmax (rms, 0.001)));
+        static_cast<float> (juce::Decibels::gainToDecibels (0.12 / juce::jmax (rms, 0.001))));
 
     set (hpId, hp);
     set (warmthId, warmthDb);
