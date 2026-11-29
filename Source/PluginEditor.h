@@ -2,7 +2,7 @@
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 
-class AIVocalMixAudioProcessorEditor final : public juce::AudioProcessorEditor
+class AIVocalMixAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit AIVocalMixAudioProcessorEditor (AIVocalMixAudioProcessor&);
@@ -23,7 +23,9 @@ private:
     NeonLookAndFeel neonLook;
     juce::Label brandLabel, productLabel, statusLabel, promptLabel;
     juce::TextEditor promptEditor;
-    juce::TextButton applyButton { "GENERATE MIX" };
+    juce::TextButton applyButton { "PROMPT MIX" };
+    juce::TextButton analyzeButton { "ANALYZE VOICE" };
+    void timerCallback() override;
     std::array<juce::Slider, 9> sliders;
     std::array<juce::Label, 9> knobLabels;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 9> attachments;
