@@ -30,6 +30,9 @@ public:
 
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     void applyPrompt (const juce::String& prompt);
+    void startVoiceAnalysis() noexcept;
+    bool isVoiceAnalysisComplete() const noexcept { return analysisComplete.load(); }
+    void applyVoiceAnalysis();
     juce::AudioProcessorValueTreeState& getParameters() noexcept { return parameters; }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -54,6 +57,10 @@ private:
     std::array<std::vector<float>, 2> delayMemory;
     std::array<size_t, 2> delayWritePosition { 0, 0 };
     double currentSampleRate = 44100.0;
+    std::atomic<int> analysisSamplesRemaining { 0 };
+    std::atomic<bool> analysisComplete { false };
+    std::atomic<double> analysisTotalEnergy { 0.0 }, analysisLowEnergy { 0.0 }, analysisMidEnergy { 0.0 }, analysisHighEnergy { 0.0 };
+    std::array<float, 2> analysisLowState { 0.0f, 0.0f }, analysisBodyState { 0.0f, 0.0f };
     void updateFilters();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AIVocalMixAudioProcessor)
