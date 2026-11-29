@@ -132,6 +132,59 @@ void AIVocalMixAudioProcessor::updateFilters()
     }
 }
 
+void AIVocalMixAudioProcessor::startVoiceAnalysis() noexcept
+{
+    analysisTotalEnergy.store (0.0);
+    analysisLowEnergy.store (0.0);
+    analysisMidEnergy.store (0.0);
+    analysisHighEnergy.store (0.0);
+    analysisComplete.store (false);
+    for (auto& state : analysisLowState) state = 0.0f;
+    for (auto& state : analysisBodyState) state = 0.0f;
+    analysisSamplesRemaining.store (static_cast<int> (currentSampleRate * 4.0));
+}
+
+void AIVocalMixAudioProcessor::applyVoiceAnalysis()
+{
+    if (! analysisComplete.load())
+        return;
+
+    const auto total = analysisTotalEnergy.load();
+    if (total < 1.0e-8)
+        return;
+
+    const auto lowRatio = analysisLowEnergy.load() / total;
+    const auto midRatio = analysisMidEnergy.load() / total;
+    const auto highRatio = analysisHighEnergy.load() / total;
+    const auto rms = std::sqrt (total / juce::jmax (1, static_cast<int> (currentSampleRate * 4.0)));
+
+    auto set = [this] (const char* id, float value)
+    {
+        if (auto* parameter = parameters.getParameter (id))
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+    };
+
+    // Conservative adaptive starting points derived from the measured vocal spectrum.
+    const auto hp = lowRatio > 0.34 ? 115.0f : (lowRatio > 0.20 ? 90.0f : 70.0f);
+    const auto warmthDb = lowRatio < 0.12 ? 1.8f : (lowRatio > 0.36 ? -1.5f : 0.5f);
+    const auto presenceDb = midRatio < 0.48 ? 3.0f : (midRatio > 0.78 ? 0.5f : 1.8f);
+    const auto airDb = highRatio < 0.035 ? 3.5f : (highRatio > 0.16 ? 0.5f : 2.0f);
+    const auto ratio = rms < 0.055 ? 4.5f : (rms > 0.20 ? 2.5f : 3.5f);
+    const auto threshold = rms < 0.055 ? -25.0f : (rms > 0.20 ? -14.0f : -19.0f);
+    const auto outputDb = juce::jlimit (-4.0f, 4.0f,
+        juce::Decibels::gainToDecibels (0.12f / juce::jmax (rms, 0.001f)));
+
+    set (hpId, hp);
+    set (warmthId, warmthDb);
+    set (presenceId, presenceDb);
+    set (airId, airDb);
+    set (compId, ratio);
+    set (thresholdId, threshold);
+    set (reverbId, 5.0f);
+    set (delayId, 0.0f);
+    set (outputId, outputDb);
+}
+
 void AIVocalMixAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -139,6 +192,39 @@ void AIVocalMixAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     const auto totalOut = getTotalNumOutputChannels();
     for (int ch = totalIn; ch < totalOut; ++ch)
         buffer.clear (ch, 0, buffer.getNumSamples());
+
+    // Capture four seconds of input statistics on the audio thread; no locks or allocations.
+    const auto remaining = analysisSamplesRemaining.load();
+    if (remaining > 0)
+    {
+        const auto frames = juce::jmin (remaining, buffer.getNumSamples());
+        double totalEnergy = 0.0, lowEnergy = 0.0, midEnergy = 0.0, highEnergy = 0.0;
+        const auto channels = juce::jmax (1, juce::jmin (totalIn, buffer.getNumChannels()));
+        const auto lowCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 180.0f / static_cast<float> (currentSampleRate));
+        const auto bodyCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 4200.0f / static_cast<float> (currentSampleRate));
+        for (int i = 0; i < frames; ++i)
+        {
+            float sample = 0.0f;
+            for (int ch = 0; ch < channels; ++ch)
+                sample += buffer.getReadPointer (ch)[i];
+            sample /= static_cast<float> (channels);
+            const auto low = analysisLowState[0] += lowCoeff * (sample - analysisLowState[0]);
+            const auto body = analysisBodyState[0] += bodyCoeff * (sample - analysisBodyState[0]);
+            const auto mid = body - low;
+            const auto high = sample - body;
+            totalEnergy += static_cast<double> (sample) * sample;
+            lowEnergy += static_cast<double> (low) * low;
+            midEnergy += static_cast<double> (mid) * mid;
+            highEnergy += static_cast<double> (high) * high;
+        }
+        analysisTotalEnergy.fetch_add (totalEnergy);
+        analysisLowEnergy.fetch_add (lowEnergy);
+        analysisMidEnergy.fetch_add (midEnergy);
+        analysisHighEnergy.fetch_add (highEnergy);
+        const auto left = analysisSamplesRemaining.fetch_sub (frames) - frames;
+        if (left <= 0)
+            analysisComplete.store (true);
+    }
 
     if (valueOf (parameters, bypassId) > 0.5f)
         return;
