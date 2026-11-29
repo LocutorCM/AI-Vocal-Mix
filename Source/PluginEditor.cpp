@@ -86,6 +86,17 @@ AIVocalMixAudioProcessorEditor::AIVocalMixAudioProcessorEditor (AIVocalMixAudioP
     };
     addAndMakeVisible (applyButton);
 
+    analyzeButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff164b61));
+    analyzeButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+    analyzeButton.onClick = [this]
+    {
+        processor.startVoiceAnalysis();
+        statusLabel.setText ("LISTENING... PLAY 4 SECONDS OF YOUR VOCAL", juce::dontSendNotification);
+        analyzeButton.setEnabled (false);
+    };
+    addAndMakeVisible (analyzeButton);
+    startTimerHz (10);
+
     auto& state = processor.getParameters();
     for (size_t i = 0; i < sliders.size(); ++i)
     {
@@ -106,7 +117,7 @@ AIVocalMixAudioProcessorEditor::AIVocalMixAudioProcessorEditor (AIVocalMixAudioP
     }
 }
 
-void AIVocalMixAudioProcessorEditor::paint (juce::Graphics& g)
+void AIVocalMixAudioProcessorEditor::timerCallback()\n{\n    if (processor.isVoiceAnalysisComplete() && ! analyzeButton.isEnabled())\n    {\n        processor.applyVoiceAnalysis();\n        analyzeButton.setEnabled (true);\n        statusLabel.setText (\"VOICE ANALYZED  •  ADAPTIVE MIX APPLIED\", juce::dontSendNotification);\n    }\n}\n\nvoid AIVocalMixAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (juce::Colour (0xff080e18));
     juce::ColourGradient bg (juce::Colour (0xff111d2d), 0.0f, 0.0f,
@@ -134,8 +145,9 @@ void AIVocalMixAudioProcessorEditor::resized()
     statusLabel.setBounds (30, 78, 400, 18);
 
     promptLabel.setBounds (42, 120, 220, 18);
-    promptEditor.setBounds (42, 145, getWidth() - 290, 48);
-    applyButton.setBounds (getWidth() - 228, 145, 184, 48);
+    promptEditor.setBounds (42, 145, getWidth() - 450, 48);
+    analyzeButton.setBounds (getWidth() - 400, 145, 180, 48);
+    applyButton.setBounds (getWidth() - 210, 145, 168, 48);
 
     const int panelX = 36;
     const int panelY = 250;
